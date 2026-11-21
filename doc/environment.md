@@ -22,6 +22,9 @@ devices are not available.
 A command's processes die with it: nothing started in the background survives
 into the next command.
 
+A command has no time limit: it runs until it exits, and cancelling the
+generation that started it kills it.
+
 ## Tools
 
 - `bash` - run a shell command in the sandbox.

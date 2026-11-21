@@ -105,6 +105,26 @@ class TestSystem(BaseTestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "/workspace\n/tmp\ntmp-ok\n")
 
+    async def test_run_sandboxed_command_reads_stdin_as_dev_null(self):
+        result = await run_sandboxed_command(
+            "readlink /proc/self/fd/0",
+            scopes=[],
+            workspace_id=1, conversation_id=1,
+        )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), "/dev/null")
+
+    async def test_run_sandboxed_command_sets_utf8_locale(self):
+        result = await run_sandboxed_command(
+            "printf '%s|zażółć' \"$LANG\"",
+            scopes=[],
+            workspace_id=1, conversation_id=1,
+        )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "C.UTF-8|zażółć")
+
     async def test_run_sandboxed_command_starts_in_workspace(self):
         result = await run_sandboxed_command("pwd", scopes=[], workspace_id=1, conversation_id=1)
         self.assertEqual(result.returncode, 0)

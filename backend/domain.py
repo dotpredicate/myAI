@@ -274,7 +274,7 @@ class ToolProposal(BaseModel):
 class BashSuccess(BaseModel):
     type: Literal['success'] = 'success'
     tool: Literal['bash'] = 'bash'
-    # None when the command was killed or timed out instead of exiting.
+    # None when the process could not be started.
     returncode: Optional[int]
     stdout: str
     stderr: str

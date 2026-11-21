@@ -98,7 +98,7 @@ def _render_arguments(arguments: Optional[ToolArguments]) -> str:
 def _render_outcome(outcome: ToolOutcome) -> str:
     match outcome:
         case BashSuccess(returncode=returncode, stdout=stdout, stderr=stderr):
-            status = 'killed or timed out' if returncode is None else str(returncode)
+            status = 'did not start' if returncode is None else str(returncode)
             lines = [f'exit code: {status}']
             for label, text in (('stdout', stdout), ('stderr', stderr)):
                 if text.strip():

@@ -148,8 +148,15 @@ async def run_sandboxed_command(
         "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
         "--setenv", "HOME", WORKSPACE_VROOT,
         "--setenv", "TMPDIR", "/tmp",
+        # Without a locale, tools fall back to a non-UTF-8 character set and
+        # their output decodes as replacement characters.
+        "--setenv", "LANG", "C.UTF-8",
         "--unshare-all",
         "--die-with-parent",
+        # A tty inherited from the server would let a command push input into it
+        # (TIOCSTI) instead of only reading and writing its own pipes.
+        "--new-session",
+        "--cap-drop", "ALL",
         "--bind", workspace_path, WORKSPACE_VROOT,
         "--bind", sandbox_path, "/sandbox",
         "--chdir", WORKSPACE_VROOT,
@@ -175,21 +182,13 @@ async def run_sandboxed_command(
     try:
         process = await asyncio.create_subprocess_exec(
             *bwrap_args,
+            # A command that reads stdin sees EOF instead of the server's stdin.
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
-        except TimeoutError:
-            with suppress(ProcessLookupError):
-                process.kill()
-            with suppress(TimeoutError):
-                await asyncio.wait_for(process.communicate(), timeout=5)
-            return ShellResult(
-                returncode=None,
-                stdout="",
-                stderr="Command timed out",
-            )
+            stdout, stderr = await process.communicate()
         except asyncio.CancelledError:
             with suppress(ProcessLookupError):
                 process.kill()

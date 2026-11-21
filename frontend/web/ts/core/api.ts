@@ -134,7 +134,7 @@ export type ToolOutcome =
   | {
       type: 'success';
       tool: 'bash';
-      /** null when the command was killed or timed out instead of exiting. */
+      /** null when the process could not be started. */
       returncode: number | null;
       stdout: string;
       stderr: string;
