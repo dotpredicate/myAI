@@ -51,8 +51,8 @@ logger = get_logger(__name__)
 ENVIRONMENT_PROMPT = """## Environment
 - You work in a Linux sandbox built with bubblewrap (bwrap). Shell commands
   run as `bash -c` and return stdout, stderr and the exit code.
-- /workspace is the workspace's persistent writable space. Files you keep
-  there survive across conversations in the same workspace.
+- /workspace is your persistent working space: writable and shared across
+  conversations in the same workspace.
 - /sandbox is writable scratch space for this conversation only.
 - /tmp is ephemeral; it is cleared between commands.
 - Repositories are mounted read-only under /repositories. To change a file,
