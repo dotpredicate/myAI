@@ -140,6 +140,20 @@ export function applyStreamEvent(
         items.push({ kind: 'notice', text: `tool result: ${truncate(text, 300)}` });
       }
       return;
+    case 'generation_retry': {
+      // The failed attempt produced no finalized output, so everything after
+      // the last user/tool item is partial text worth dropping.
+      let tail = lastItem(items);
+      while (tail?.kind === 'assistant' || tail?.kind === 'thinking') {
+        items.pop();
+        tail = lastItem(items);
+      }
+      items.push({
+        kind: 'notice',
+        text: `retrying (attempt ${event.attempt}/${event.max_attempts}): ${event.message}`,
+      });
+      return;
+    }
     case 'generation_error':
       items.push({ kind: 'error', text: event.message });
       return;

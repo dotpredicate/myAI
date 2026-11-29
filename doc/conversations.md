@@ -63,7 +63,12 @@ while it was connecting is replayed before the stream ends.
 
 Clients receive each element as an event of its own - the prompt, a message,
 thinking, a tool call, an approval request or a decision - a finalization
-event per stored element, and generation errors.
+event per stored element, generation errors and retry notices.
+
+A generation that fails before finalizing anything and before starting a tool
+is retried with bounded backoff (1, 2, 5 and 15 seconds). The partial output of
+the failed attempt is cleared and clients receive a retry event rather than a
+generation error; after the last attempt the error is final.
 
 ## Rules
 

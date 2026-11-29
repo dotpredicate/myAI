@@ -1,6 +1,7 @@
 from typing import AsyncGenerator, Literal, Optional, Any, Union, cast
 import asyncio
 import json
+from dataclasses import dataclass
 from pydantic import BaseModel
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -39,6 +40,7 @@ from backend import system
 
 from backend.log_config import get_logger
 from backend.database import AsyncConnection, mk_conn
+from backend.scheduler import scheduler
 from backend.agents import get_agent_by_name
 from backend.scopes import resolve_workspace_scopes
 from backend.workspaces import get_workspace_name
@@ -102,7 +104,14 @@ class GenerationErrorEvent(BaseModel):
     type: Literal['generation_error'] = 'generation_error'
     message: str
 
-StreamEvent = Union[PromptChunk, MessageChunk, ThinkingChunk, ElementFinalized, ToolCallEvent, ApprovalRequestEvent, ToolCallDecisionEvent, ToolCallResultEvent, GenerationErrorEvent]
+class GenerationRetryEvent(BaseModel):
+    type: Literal['generation_retry'] = 'generation_retry'
+    attempt: int
+    max_attempts: int
+    delay_seconds: float
+    message: str
+
+StreamEvent = Union[PromptChunk, MessageChunk, ThinkingChunk, ElementFinalized, ToolCallEvent, ApprovalRequestEvent, ToolCallDecisionEvent, ToolCallResultEvent, GenerationErrorEvent, GenerationRetryEvent]
 
 class StoredMessageRecord(BaseModel):
     id: int
@@ -129,12 +138,15 @@ class ActiveGeneration:
         self.subscribers: set[asyncio.Queue[Optional[StreamEvent]]] = set()
         self.lock = asyncio.Lock()
         self.error: Optional[str] = None
+        self.last_retry_event: Optional[GenerationRetryEvent] = None
 
     async def subscribe(self) -> tuple[Optional[int], list[StreamEvent], asyncio.Queue[Optional[StreamEvent]]]:
         queue: asyncio.Queue[Optional[StreamEvent]] = asyncio.Queue()
         async with self.lock:
             boundary_sequence_id = self.last_finalized_sequence_id
             snapshot_events = list(self.pending_events)
+            if self.last_retry_event is not None:
+                snapshot_events.append(self.last_retry_event)
             if buffer_event := streaming_element_to_stream_event(self.buffered_element):
                 snapshot_events.append(buffer_event)
             if self.status == 'running':
@@ -150,16 +162,19 @@ class ActiveGeneration:
     async def apply_event(self, event: StreamEvent) -> None:
         async with self.lock:
             if isinstance(event, MessageChunk):
+                self.last_retry_event = None
                 self.buffered_element = merge_streaming_element(
                     self.buffered_element,
                     StreamingMessage(event.content),
                 )
             elif isinstance(event, ThinkingChunk):
+                self.last_retry_event = None
                 self.buffered_element = merge_streaming_element(
                     self.buffered_element,
                     StreamingThinking(event.content),
                 )
             elif isinstance(event, ToolCallEvent):
+                self.last_retry_event = None
                 self.buffered_element = None
                 self.pending_events.append(event)
             elif isinstance(event, ApprovalRequestEvent):
@@ -173,9 +188,17 @@ class ActiveGeneration:
                 self.buffered_element = None
                 self.pending_events.append(event)
             elif isinstance(event, ElementFinalized):
+                self.last_retry_event = None
                 self.buffered_element = None
                 self.pending_events.clear()
                 self.last_finalized_sequence_id = event.sequence_id
+            elif isinstance(event, GenerationRetryEvent):
+                # A retry starts a fresh attempt: nothing streamed by the failed
+                # one may leak into it, and clients get a notice instead of an
+                # error so they can tell the two apart.
+                self.buffered_element = None
+                self.pending_events.clear()
+                self.last_retry_event = event
             elif isinstance(event, GenerationErrorEvent):
                 self.status = 'failed'
                 self.error = event.message
@@ -204,6 +227,16 @@ class ActiveGeneration:
 
 active_generations: dict[int, ActiveGeneration] = {}
 active_generations_lock = asyncio.Lock()
+
+# Attempts after a failure: four retries, then the last error is final.
+RETRY_DELAYS_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 15.0)
+
+@dataclass
+class GenerationAttempt:
+    """What one provider attempt produced, for the automatic-retry gate."""
+
+    tool_started: bool = False
+    finalized: bool = False
 
 def to_conv_elem(element: FinishedElement) -> ConversationElement:
     match element:
@@ -480,7 +513,10 @@ async def prepare_and_start_generation(
             await conn.commit()
         state = ActiveGeneration(conversation_id, user_record.sequence_id)
         active_generations[conversation_id] = state
-        state.task = asyncio.create_task(_run_generation_task(state))
+        state.task = scheduler.schedule(
+            lambda: _run_generation_task(state),
+            name=f'generation-{conversation_id}',
+        ).task
     return conversation_id, user_record
 
 async def get_messages_for_continuation(conv_id: int) -> list[tuple[int, ConversationElement]]:
@@ -524,6 +560,7 @@ async def _insert_blocking_tool_call(
 async def prompt_conversation(
         conv_id: int,
         spawn_depth: int = 0,
+        attempt: Optional[GenerationAttempt] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
     async with mk_conn() as conn:
         config = await get_conversation_config(conn, conv_id)
@@ -554,7 +591,7 @@ async def prompt_conversation(
         raise ValueError(f"Provider '{provider_key}' is not available") from exc
 
     run_next_loop = True
-    attempt = 0
+    empty_retries = 0
     while run_next_loop:
         chat_context = ChatContext(
             messages=messages,
@@ -608,6 +645,10 @@ async def prompt_conversation(
                             streamed_thinking = False
                         case FinishedToolCall(name=name, parameters=parameters):
                             assert isinstance(aggregated_element, FinishedToolCall)
+                            # Once a tool may have run, repeating the attempt
+                            # could repeat its external effect.
+                            if attempt is not None:
+                                attempt.tool_started = True
                             execution = await run_tool_call(name, parameters, tool_context)
                             result_element = ToolCall(
                                 name=name,
@@ -651,8 +692,8 @@ async def prompt_conversation(
             # Some providers end a stream with finish_reason=stop and no content
             # or tool call. Retry once, but never repeat a stream that emitted
             # anything: tool execution already happened.
-            if attempt == 0 and not emitted:
-                attempt += 1
+            if empty_retries == 0 and not emitted:
+                empty_retries += 1
                 logger.warning("Empty completion for conversation %s; retrying once", conv_id)
                 run_next_loop = True
                 continue
@@ -666,13 +707,52 @@ async def get_active_generation(conv_id: int) -> Optional[ActiveGeneration]:
             return state
         return None
 
+async def _run_generation_attempts(state: ActiveGeneration) -> None:
+    attempt_number = 0
+    while True:
+        attempt = GenerationAttempt()
+        try:
+            async for event in prompt_conversation(state.conversation_id, attempt=attempt):
+                if isinstance(event, ElementFinalized):
+                    attempt.finalized = True
+                await state.apply_event(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # A tool call or a stored element makes repetition unsafe; the
+            # user's prompt is then waiting for a manual continuation.
+            retryable = (
+                not attempt.tool_started
+                and not attempt.finalized
+                and attempt_number < len(RETRY_DELAYS_SECONDS)
+            )
+            if not retryable:
+                raise
+            delay = RETRY_DELAYS_SECONDS[attempt_number]
+            attempt_number += 1
+            message = str(exc) or type(exc).__name__
+            logger.warning(
+                "Generation for conversation %s failed (%s); retrying in %ss",
+                state.conversation_id,
+                message,
+                delay,
+            )
+            await state.apply_event(GenerationRetryEvent(
+                attempt=attempt_number + 1,
+                max_attempts=len(RETRY_DELAYS_SECONDS) + 1,
+                delay_seconds=delay,
+                message=message,
+            ))
+            await asyncio.sleep(delay)
+            continue
+        await state.finish()
+        return
+
 async def _run_generation_task(
     state: ActiveGeneration,
 ) -> None:
     try:
-        async for event in prompt_conversation(state.conversation_id):
-            await state.apply_event(event)
-        await state.finish()
+        await _run_generation_attempts(state)
     except asyncio.CancelledError:
         await state.cancel()
         raise
@@ -697,7 +777,10 @@ async def start_generation(conv_id: int) -> ActiveGeneration:
             raise ActiveGenerationExistsError()
         state = ActiveGeneration(conv_id, latest_sequence_id)
         active_generations[conv_id] = state
-        state.task = asyncio.create_task(_run_generation_task(state))
+        state.task = scheduler.schedule(
+            lambda: _run_generation_task(state),
+            name=f'generation-{conv_id}',
+        ).task
         return state
 
 async def _replay_messages(

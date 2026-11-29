@@ -460,6 +460,14 @@ export class Timeline {
     this.endAssistantTurn();
   }
 
+  discardActive(): void {
+    // A retried attempt starts over; its partial text must not stay on screen.
+    const turn = this.assistantTurn;
+    this.assistantTurn = null;
+    this.activePart = null;
+    turn?.node.remove();
+  }
+
   register<T extends Block>(block: T): T {
     this.container.appendChild(block.node);
     return block;
@@ -552,6 +560,14 @@ export class Timeline {
       case 'generation_error': {
         this.finalizeActive();
         this.callbacks.onGenerationError?.(event.message || 'Generation failed.');
+        return;
+      }
+      case 'generation_retry': {
+        this.discardActive();
+        this.register(createSystemNote(
+          `retrying (attempt ${event.attempt}/${event.max_attempts}): ${event.message}`,
+          'notice--warning',
+        ));
         return;
       }
       case 'prompt': {

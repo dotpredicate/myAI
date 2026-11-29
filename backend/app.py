@@ -18,6 +18,7 @@ from backend.inference.llama_cpp.router import router as llama_cpp_router
 from backend.inference.sd_cpp.router import router as sd_cpp_router
 from backend.inference.providers import reload_providers, router as providers_router
 from backend.log_config import get_logger, setup_logging
+from backend.scheduler import scheduler
 from backend.search import schedule_sync, synchronize, semantic_search, clear_index
 from backend.inference import managed_processes
 from backend.inference.gpu_benchmark import benchmark_tflops, benchmark_bandwidth
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     await reload_providers()
     schedule_sync()
     yield
+    await scheduler.shutdown()
     await managed_processes.stop_servers()
 
 app = FastAPI(title="MyAI FastAPI", lifespan=lifespan)

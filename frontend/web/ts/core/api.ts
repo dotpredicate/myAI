@@ -233,7 +233,14 @@ export type StreamEvent =
       comment: string | null;
     }
   | { type: 'tool_call_result'; original_message_id: number; outcome: ToolOutcome }
-  | { type: 'generation_error'; message: string };
+  | { type: 'generation_error'; message: string }
+  | {
+      type: 'generation_retry';
+      attempt: number;
+      max_attempts: number;
+      delay_seconds: number;
+      message: string;
+    };
 
 /* ---------------------------------------------------------- providers */
 

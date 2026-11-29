@@ -44,6 +44,13 @@ class Wait:
         await self.event.wait()
 
 
+class Raise:
+    """Make a provider stream fail, optionally after yielding some actions."""
+
+    def __init__(self, error: Optional[Exception] = None):
+        self.error = error or RuntimeError('provider failed')
+
+
 class MockE2EProvider(InferenceProvider):
 
     def __init__(self, models: Optional[List[Model]] = None):
@@ -69,6 +76,8 @@ class MockE2EProvider(InferenceProvider):
                 yield action.streaming, action.finished
             elif isinstance(action, Wait):
                 await action.event.wait()
+            elif isinstance(action, Raise):
+                raise action.error
 
     async def list_models(self) -> list[Model]:
         return self.models
@@ -201,6 +210,11 @@ class BaseTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         from backend import search
+        from backend.scheduler import scheduler
+
+        # A test that leaves a generation waiting must not leak it into the
+        # next test's event loop.
+        await scheduler.shutdown()
         task = getattr(search, '_sync_task', None)
         if task is not None and not task.done():
             task.cancel()
