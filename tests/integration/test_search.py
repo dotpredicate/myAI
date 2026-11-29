@@ -213,6 +213,40 @@ class TestSearch(BaseTestCase):
         scan = await scan_repo_documents(repo)
         self.assertEqual(scan.status, "error")
 
+    @unittest.expectedFailure
+    async def test_scan_repo_documents_skips_gitignored_tracked_files(self):
+        """Files the repository marks as ignored must not enter the index.
+
+        `git ls-files` lists the index, so a file that was force-added (or
+        committed before a rule was added to `.gitignore`) still shows up even
+        though the repository's own `.gitignore` excludes it. Such files would
+        otherwise be embedded into the search index and handed to the model.
+        """
+        repo_dir = Path(self._repo_dir.name)
+        subprocess.run(["git", "-C", str(repo_dir), "init"], check=True, capture_output=True)
+        (repo_dir / ".gitignore").write_text("secret.py\nnode_modules/\n", encoding="utf-8")
+        (repo_dir / "main.py").write_text("print('ok')\n", encoding="utf-8")
+        (repo_dir / "secret.py").write_text("TOKEN = 's3cr3t'\n", encoding="utf-8")
+        (repo_dir / "node_modules").mkdir()
+        (repo_dir / "node_modules" / "dep.js").write_text("module.exports = {}\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(repo_dir), "add", "-f", ".gitignore", "main.py", "secret.py", "node_modules/dep.js"],
+            check=True,
+            capture_output=True,
+        )
+
+        repo = RepositoryConfig(
+            id=1,
+            display_name="Has ignored files",
+            internal_name="ignored_files",
+            repo_type="git",
+            path=self._repo_dir.name,
+        )
+        scan = await scan_repo_documents(repo)
+
+        self.assertEqual(scan.status, "ok")
+        self.assertEqual([name for name, _ in scan.files], [".gitignore", "main.py"])
+
     async def test_synchronize_prunes_git_tracked_file_deleted_from_worktree(self):
         repo_dir = Path(self._repo_dir.name)
         subprocess.run(["git", "-C", str(repo_dir), "init"], check=True, capture_output=True)

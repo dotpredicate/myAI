@@ -5,7 +5,7 @@ from typing import Any, Iterator, cast
 
 from pydantic import BaseModel
 
-from backend import conversation
+from backend import generation
 from backend.domain import ToolOutcome
 from backend.inference.engine import FinishedMessage, FinishedToolCall, StreamingMessage
 from backend.tools import RegisteredTool, TOOL_REGISTRY, ToolContext
@@ -45,12 +45,12 @@ def _invalid_outcome_tool() -> RegisteredTool:
 @contextmanager
 def _retry_delays(delays: tuple[float, ...]) -> Iterator[None]:
     """Use a shorter backoff for this test, restoring the real policy after."""
-    original = conversation.RETRY_DELAYS_SECONDS
-    conversation.RETRY_DELAYS_SECONDS = delays
+    original = generation.RETRY_DELAYS_SECONDS
+    generation.RETRY_DELAYS_SECONDS = delays
     try:
         yield
     finally:
-        conversation.RETRY_DELAYS_SECONDS = original
+        generation.RETRY_DELAYS_SECONDS = original
 
 
 class TestGenerationRetry(BaseTestCase):
@@ -165,7 +165,7 @@ class TestGenerationRetry(BaseTestCase):
         with _retry_delays((10.0,)):
             pending = asyncio.create_task(self._prompt(conversation_id))
             for _ in range(200):
-                state = conversation.active_generations.get(conversation_id)
+                state = generation.active_generations.get(conversation_id)
                 if state is not None and state.last_retry_event is not None:
                     break
                 await asyncio.sleep(0.01)

@@ -231,14 +231,14 @@ async def run_propose_diff(input: ApplyPatchInput, context: ToolContext) -> Tool
 
 
 async def run_spawn_agent(input: SpawnAgentInput, context: ToolContext) -> ToolOutcome:
-    from backend.conversation import (
+    from backend.conversation_store import (
         create_conversation,
         get_blocking_message_id,
         get_conversation_config,
         get_messages_for_continuation,
         insert_message,
-        prompt_conversation,
     )
+    from backend.generation import prompt_conversation
 
     symbol = input.agent_symbol
     if context.agent is None:

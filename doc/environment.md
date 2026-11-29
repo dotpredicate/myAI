@@ -7,8 +7,9 @@ enforce this; the prompt only describes it.
 
 Shell commands run as `bash` inside bubblewrap with a clean environment:
 
-- `/workspace` - the workspace's durable model space; writable, survives across
-  conversations
+- `/workspace` - the model's own durable space; writable, fully available to
+  the model and not a user-facing area. It survives across conversations, so
+  inspect it at the start of a new conversation for notes and artifacts.
 - `/sandbox` - scratch space for this conversation; writable, discarded with it
 - `/repositories/<internal_name>` - every source of the conversation's
   workspace, mounted read-only

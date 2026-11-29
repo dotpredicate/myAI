@@ -51,8 +51,8 @@ logger = get_logger(__name__)
 ENVIRONMENT_PROMPT = """## Environment
 - You work in a Linux sandbox built with bubblewrap (bwrap). Shell commands
   run as `bash -c` and return stdout, stderr and the exit code.
-- /workspace is your persistent working space: writable and shared across
-  conversations in the same workspace.
+- /workspace is your own space: fully available, shared across conversations,
+  not user-facing.
 - /sandbox is writable scratch space for this conversation only.
 - /tmp is ephemeral; it is cleared between commands.
 - Repositories are mounted read-only under /repositories. To change a file,
@@ -69,7 +69,10 @@ def _build_system_prompt(context: ChatContext, today: Optional[datetime.date] = 
 
     if context.workspace_name:
         sections.append(
-            f'## Workspace\n- You work in the workspace "{context.workspace_name}".'
+            f'## Workspace\n'
+            f'- You work in the workspace "{context.workspace_name}".\n'
+            '- At the start of a conversation, inspect /workspace for earlier '
+            'notes and artifacts.'
         )
 
     if context.scopes:

@@ -19,7 +19,11 @@ myAI
 Project structure:
 - `./backend/` - back-end Python package
   - `app.py` - FastAPI routes and application entrypoint
-  - `conversation.py` - conversation state management and orchestration
+  - `conversation.py` - HTTP API for conversations
+  - `conversation_store.py` - conversation and message persistence
+  - `generation.py` - generation state, streaming and retry
+  - `approvals.py` - tool call decisions and privileged execution
+  - `scheduler.py` - in-memory scheduler for background jobs
   - `domain.py` - conversation model
   - `scopes.py` - repository scopes of a workspace, used by conversations
   - `repositories.py` - repository registry and indexing input
