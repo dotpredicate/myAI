@@ -41,18 +41,13 @@ async def get_repo_by_id(repo_id: int) -> Optional[RepositoryConfig]:
 
 
 async def _auto_detect_repo_type(path: str) -> Literal['plain', 'git']:
-    try:
-        result = await asyncio.to_thread(
-            subprocess.run,
-            ["git", "-C", path, "rev-parse", "--is-inside-work-tree"],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0:
-            return 'git'
-    except Exception:
-        pass
-    return 'plain'
+    result = await asyncio.to_thread(
+        subprocess.run,
+        ["git", "-C", path, "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+    )
+    return 'git' if result.returncode == 0 else 'plain'
 
 
 @dataclass(frozen=True)
@@ -78,6 +73,16 @@ async def scan_repo_documents(repo: RepositoryConfig) -> RepoScan:
             if result.returncode != 0:
                 return RepoScan('error', [], result.stderr.strip() or 'git ls-files failed')
             rel_names = [f for f in result.stdout.splitlines() if f]
+            ignored = await asyncio.to_thread(
+                subprocess.run,
+                ["git", "-C", str(repo_path), "ls-files", "-i", "-c", "--exclude-standard"],
+                capture_output=True,
+                text=True,
+            )
+            if ignored.returncode != 0:
+                return RepoScan('error', [], ignored.stderr.strip() or 'git ls-files -i failed')
+            ignored_names = {f for f in ignored.stdout.splitlines() if f}
+            rel_names = [f for f in rel_names if f not in ignored_names]
         else:
             errors: list[OSError] = []
             rel_names = []

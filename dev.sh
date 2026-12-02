@@ -12,6 +12,8 @@ if ! command -v setsid >/dev/null 2>&1; then
   exit 1
 fi
 
+source .venv/bin/activate
+
 if ! command -v fastapi >/dev/null 2>&1; then
   echo "fastapi is not on PATH; activate the virtualenv first" >&2
   exit 1

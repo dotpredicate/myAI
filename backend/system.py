@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import suppress
+import fnmatch
 import os
 import shutil
 from pathlib import Path
@@ -14,6 +15,40 @@ from backend import paths
 REPOSITORIES_VROOT = "/repositories"
 WORKSPACE_VROOT = "/workspace"
 MAX_OUTPUT_CHARS = 32 * 1024
+
+# Credential-like entries at a repository root, hidden from sandboxed commands.
+# Matched only at the root and not configurable; see README.
+HIDDEN_ENTRY_NAMES = frozenset({
+    ".aws", ".ssh", ".npmrc", ".netrc", ".git-credentials",
+})
+HIDDEN_ENTRY_GLOBS = (
+    ".env*", "*.pem", "*.key", "*.p12", "*.pfx",
+    "id_rsa*", "id_ed25519*", "id_ecdsa*", "*.kdbx",
+)
+
+
+def _is_hidden(name: str) -> bool:
+    return name in HIDDEN_ENTRY_NAMES or any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in HIDDEN_ENTRY_GLOBS
+    )
+
+
+def _hidden_entries(repo_path: str) -> list[tuple[str, bool, bool]]:
+    """credential-like root entries as (name, is_dir, is_mountpoint)."""
+    entries: list[tuple[str, bool, bool]] = []
+    with os.scandir(repo_path) as scan:
+        for entry in scan:
+            if not _is_hidden(entry.name):
+                continue
+            is_dir = entry.is_dir(follow_symlinks=False)
+            entries.append((entry.name, is_dir, os.path.ismount(entry.path)))
+    return entries
+
+
+def _visible_entries(repo_path: str) -> list[str]:
+    """root entries of a repository that are not credential-like."""
+    with os.scandir(repo_path) as scan:
+        return sorted(entry.name for entry in scan if not _is_hidden(entry.name))
 
 
 def _truncate_output(text: str, label: str) -> str:
@@ -165,15 +200,27 @@ async def run_sandboxed_command(
 
     if not scopes:
         scopes = []
-    
+
     for scope in scopes:
-        repo = await get_repo_by_name(scope.internal_name)
-        if repo is None:
+        scope_path = scope.path
+        if not scope_path or not os.path.isdir(scope_path):
             continue
-        scope_path = repo.path
-        if not os.path.isdir(scope_path):
+        vroot = f"{REPOSITORIES_VROOT}/{scope.internal_name}"
+        hidden = _hidden_entries(scope_path)
+        # A hidden file that is itself a mountpoint cannot be shadowed by an
+        # overmount; rebuild the root and leave it out instead.
+        if any(not is_dir and is_mount for _, is_dir, is_mount in hidden):
+            bwrap_args.extend(["--tmpfs", vroot])
+            for name in _visible_entries(scope_path):
+                bwrap_args.extend(["--ro-bind", os.path.join(scope_path, name), f"{vroot}/{name}"])
             continue
-        bwrap_args.extend(["--ro-bind", scope_path, f"{REPOSITORIES_VROOT}/{repo.internal_name}"])
+        bwrap_args.extend(["--ro-bind", scope_path, vroot])
+        for name, is_dir, _ in hidden:
+            vpath = f"{vroot}/{name}"
+            if is_dir:
+                bwrap_args.extend(["--tmpfs", vpath])
+            else:
+                bwrap_args.extend(["--ro-bind", "/dev/null", vpath])
 
     bwrap_args.extend([
         "bash", "-c", command

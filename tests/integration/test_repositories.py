@@ -1,8 +1,24 @@
 from pathlib import Path
+import subprocess
 
 from tests.helpers import BaseTestCase
 
 class TestRepositories(BaseTestCase):
+    async def test_create_repository_detects_git_type(self):
+        subprocess.run(["git", "-C", self._repo_dir.name, "init"], check=True, capture_output=True)
+        res = await self.client.post("/api/repositories", json={
+            "display_name": "Git Repo", "internal_name": "git_repo", "path": self._repo_dir.name,
+        })
+        self.assertEqual(res.status_code, 201, res.text)
+        self.assertEqual(res.json()["repo_type"], "git")
+
+    async def test_create_repository_detects_plain_type(self):
+        res = await self.client.post("/api/repositories", json={
+            "display_name": "Plain Repo", "internal_name": "plain_repo", "path": self._repo_dir.name,
+        })
+        self.assertEqual(res.status_code, 201, res.text)
+        self.assertEqual(res.json()["repo_type"], "plain")
+
     async def test_create_repository(self):
         payload = {
             "display_name": "Test Repo",

@@ -87,7 +87,7 @@ class TestSearch(BaseTestCase):
             ToolContext(
                 conversation_id=1,
                 workspace_id=1,
-                scopes=[ScopeSpec(internal_name="first_repo")],
+                scopes=[ScopeSpec(internal_name="first_repo", path=str(Path(self._repo_dir.name)))],
             ),
         )
         outcome = execution.outcome.model_dump()
@@ -213,7 +213,6 @@ class TestSearch(BaseTestCase):
         scan = await scan_repo_documents(repo)
         self.assertEqual(scan.status, "error")
 
-    @unittest.expectedFailure
     async def test_scan_repo_documents_skips_gitignored_tracked_files(self):
         """Files the repository marks as ignored must not enter the index.
 

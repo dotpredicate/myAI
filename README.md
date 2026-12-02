@@ -117,3 +117,6 @@ $MYAI_HOME/
 - no built-in cloud sync; external model providers are opt-in
 - monolithic back-end, single server instance
 - minimal external dependencies, reject additional infrastructure like Redis
+- the sandbox hides only a small, fixed set of credential-like entries at each
+  repository root, so a secret under another name or in a subdirectory stays
+  readable (read-only)

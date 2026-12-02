@@ -43,7 +43,7 @@ class TestSystem(BaseTestCase):
     async def test_run_sandboxed_command_with_scopes(self):
         repo = await self._helper_create_repo("test_repo", self._repo_dir.name)
         self.assertEqual(repo.status_code, 201)
-        scopes = [ScopeSpec(internal_name="test_repo")]
+        scopes = [ScopeSpec(internal_name="test_repo", path=str(self._repo_dir.name))]
         result = await run_sandboxed_command("echo 'hello from scoped'", scopes=scopes, workspace_id=1, conversation_id=1)
         self.assertEqual(result.returncode, 0)
 
@@ -55,7 +55,7 @@ class TestSystem(BaseTestCase):
     async def test_run_sandboxed_command_lists_scoped_repositories(self):
         repo = await self._helper_create_repo("test_repo", self._repo_dir.name)
         self.assertEqual(repo.status_code, 201)
-        scopes = [ScopeSpec(internal_name="test_repo")]
+        scopes = [ScopeSpec(internal_name="test_repo", path=str(self._repo_dir.name))]
         result = await run_sandboxed_command("ls /repositories", scopes=scopes, workspace_id=1, conversation_id=1)
         self.assertEqual(result.returncode, 0)
         self.assertIn("test_repo", result.stdout)
@@ -64,7 +64,7 @@ class TestSystem(BaseTestCase):
         (Path(self._repo_dir.name) / "note.txt").write_text("hello", encoding="utf-8")
         repo = await self._helper_create_repo("test_repo", self._repo_dir.name)
         self.assertEqual(repo.status_code, 201)
-        scopes = [ScopeSpec(internal_name="test_repo")]
+        scopes = [ScopeSpec(internal_name="test_repo", path=str(self._repo_dir.name))]
         result = await run_sandboxed_command("ls /repositories/test_repo/", scopes=scopes, workspace_id=1, conversation_id=1)
         self.assertEqual(result.returncode, 0)
         self.assertIn("note.txt", result.stdout)
@@ -72,9 +72,37 @@ class TestSystem(BaseTestCase):
     async def test_run_sandboxed_command_readonly_scope(self):
         repo = await self._helper_create_repo("test_repo", self._repo_dir.name)
         self.assertEqual(repo.status_code, 201)
-        scopes = [ScopeSpec(internal_name="test_repo")]
+        scopes = [ScopeSpec(internal_name="test_repo", path=str(self._repo_dir.name))]
         result = await run_sandboxed_command("echo 'hello from read-only'", scopes=scopes, workspace_id=1, conversation_id=1)
         self.assertEqual(result.returncode, 0)
+
+    async def test_run_sandboxed_command_hides_repository_credentials(self):
+        repo_dir = Path(self._repo_dir.name)
+        (repo_dir / "main.py").write_text("VISIBLE_CODE\n", encoding="utf-8")
+        (repo_dir / ".env").write_text("SECRET_ENV\n", encoding="utf-8")
+        (repo_dir / "key.pem").write_text("SECRET_PEM\n", encoding="utf-8")
+        (repo_dir / ".aws").mkdir()
+        (repo_dir / ".aws" / "credentials").write_text("SECRET_AWS\n", encoding="utf-8")
+        repo = await self._helper_create_repo("secret_repo", str(repo_dir))
+        self.assertEqual(repo.status_code, 201)
+
+        scopes = [ScopeSpec(internal_name="secret_repo", path=str(repo_dir))]
+        result = await run_sandboxed_command(
+            "cat /repositories/secret_repo/main.py; "
+            "cat /repositories/secret_repo/.env; "
+            "cat /repositories/secret_repo/key.pem; "
+            "cat /repositories/secret_repo/.aws/credentials 2>&1; "
+            "echo DONE",
+            scopes=scopes,
+            workspace_id=1,
+            conversation_id=1,
+        )
+        self.assertEqual(result.returncode, 0)
+        combined = result.stdout + result.stderr
+        self.assertIn("VISIBLE_CODE", combined)
+        self.assertIn("DONE", combined)
+        for secret in ("SECRET_ENV", "SECRET_PEM", "SECRET_AWS"):
+            self.assertNotIn(secret, combined)
 
     async def test_run_sandboxed_command_error(self):
         result = await run_sandboxed_command("invalid_command_that_does_not_exist", scopes=[], workspace_id=1, conversation_id=1)
@@ -152,7 +180,7 @@ class TestSystem(BaseTestCase):
 
     def test_is_safe_vpath_requires_exact_scope_segment(self):
         vroot = Path("/repositories")
-        scopes = [ScopeSpec(internal_name="foo")]
+        scopes = [ScopeSpec(internal_name="foo", path="/repositories/foo")]
 
         allowed, _ = is_safe_vpath(Path("/repositories/foo/bar.txt"), vroot, scopes)
         self.assertTrue(allowed)

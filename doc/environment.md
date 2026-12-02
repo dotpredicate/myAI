@@ -12,7 +12,7 @@ Shell commands run as `bash` inside bubblewrap with a clean environment:
   inspect it at the start of a new conversation for notes and artifacts.
 - `/sandbox` - scratch space for this conversation; writable, discarded with it
 - `/repositories/<internal_name>` - every source of the conversation's
-  workspace, mounted read-only
+  workspace, mounted read-only, with credential-like entries at the root hidden
 - `/tmp` - ephemeral scratch space, cleared between commands
 - `/usr`, `/lib`, `/lib64`, `/bin` - read-only system paths
 - `/proc` and a minimal `/dev` - process and device filesystems

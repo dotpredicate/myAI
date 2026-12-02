@@ -529,8 +529,8 @@ class TestSystemPrompt(unittest.TestCase):
         context = ChatContext(
             messages=[],
             scopes=[
-                ScopeSpec(internal_name="alpha", index_enabled=True),
-                ScopeSpec(internal_name="beta"),
+                ScopeSpec(internal_name="alpha", index_enabled=True, path="alpha"),
+                ScopeSpec(internal_name="beta", path="beta"),
             ],
             tools=[],
             instructions=None,

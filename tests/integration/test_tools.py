@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,6 +43,23 @@ class TestTools(BaseTestCase):
         self.assertEqual(parameters['type'], 'object')
         self.assertEqual(parameters['required'], ['command'])
         self.assertEqual(parameters['properties']['command']['description'], 'Command to execute')
+
+    async def test_bash_is_refused_when_repository_cannot_be_scanned(self):
+        repo_dir = Path(self._repo_dir.name) / "unreadable"
+        repo_dir.mkdir()
+        (repo_dir / ".env").write_text("SECRET_ENV\n", encoding="utf-8")
+        os.chmod(repo_dir, 0o000)
+        try:
+            outcome = await self.call(
+                "bash",
+                '{"command": "cat /repositories/x/.env"}',
+                scopes=[ScopeSpec(internal_name="x", path=str(repo_dir))],
+            )
+        finally:
+            os.chmod(repo_dir, 0o700)
+        self.assertEqual(outcome["type"], "error")
+        self.assertIn("bash failed", outcome["message"])
+        self.assertNotIn("SECRET_ENV", json.dumps(outcome))
 
     async def test_spawn_agent_rejects_beyond_depth_limit(self):
         agent = AgentConfig(
@@ -108,7 +126,7 @@ class TestTools(BaseTestCase):
             "path": self._repo_dir.name,
         })
         self.assertEqual(create_res.status_code, 201)
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
 
         # Create a source file in the workspace
         source_rel = "source.txt"
@@ -139,7 +157,7 @@ class TestTools(BaseTestCase):
             "internal_name": repo_name,
             "path": self._repo_dir.name,
         })
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
 
         outcome = await self.call(
             "replace_file",
@@ -153,7 +171,7 @@ class TestTools(BaseTestCase):
         self.assertIn("Source file not found", outcome["message"])
 
     async def test_run_propose_replace_resolve_error(self):
-        scope = ScopeSpec(internal_name="nonexistent_repo")
+        scope = ScopeSpec(internal_name="nonexistent_repo", path="/nonexistent")
         outcome = await self.call(
             "replace_file",
             {"target": "/repositories/nonexistent_repo/file.txt", "source": "/workspace/source.txt"},
@@ -169,7 +187,7 @@ class TestTools(BaseTestCase):
             "internal_name": repo_name,
             "path": self._repo_dir.name,
         })
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
         (Path(self._repo_dir.name) / "target.txt").write_text("old content", encoding="utf-8")
 
         outcome = await self.call(
@@ -205,7 +223,7 @@ class TestTools(BaseTestCase):
         outcome = await self.call(
             "replace_file",
             {"target": "/repositories/foobar/target.txt", "source": "/workspace/source.txt"},
-            scopes=[ScopeSpec(internal_name="foo")],
+            scopes=[ScopeSpec(internal_name="foo", path="/repositories/foo")],
         )
         self.assertEqual(outcome["type"], "error")
         self.assertIn("Access denied", outcome["message"])
@@ -217,7 +235,7 @@ class TestTools(BaseTestCase):
             "internal_name": repo_name,
             "path": self._repo_dir.name,
         })
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
 
         outside = Path(self._repo_dir.name) / "outside.txt"
         outside.write_text("secret", encoding="utf-8")
@@ -241,7 +259,7 @@ class TestTools(BaseTestCase):
             "internal_name": repo_name,
             "path": self._repo_dir.name,
         })
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
         (self.workspace_dir / "note.txt").write_text("new", encoding="utf-8")
         target = Path(self._repo_dir.name) / "note.txt"
         target.write_text("old", encoding="utf-8")
@@ -264,7 +282,7 @@ class TestTools(BaseTestCase):
             "path": self._repo_dir.name,
         })
         self.assertEqual(create_res.status_code, 201)
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
 
         # Create a target file in the repo
         target_rel = "greeting.txt"
@@ -314,7 +332,7 @@ class TestTools(BaseTestCase):
         outcome = await self.call(
             "apply_patch",
             {"target": f"/repositories/{repo_name}/note.txt", "diff_path": "/workspace/patch.diff"},
-            scopes=[ScopeSpec(internal_name=repo_name)],
+            scopes=[ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)],
             privileged=True,
         )
 
@@ -329,7 +347,7 @@ class TestTools(BaseTestCase):
             "internal_name": repo_name,
             "path": self._repo_dir.name,
         })
-        scope = ScopeSpec(internal_name=repo_name)
+        scope = ScopeSpec(internal_name=repo_name, path=self._repo_dir.name)
         (self.workspace_dir / "patch.diff").write_text("dummy diff", encoding="utf-8")
 
         outcome = await self.call(
@@ -344,7 +362,7 @@ class TestTools(BaseTestCase):
         self.assertIn("Target file not found", outcome["message"])
 
     async def test_run_propose_diff_resolve_error(self):
-        scope = ScopeSpec(internal_name="test")
+        scope = ScopeSpec(internal_name="test", path="/repositories/test")
         outcome = await self.call(
             "apply_patch",
             {"target": "/repositories/test/file.txt", "diff_path": "/workspace/patch.diff"},
