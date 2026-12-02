@@ -8,8 +8,8 @@ enforce this; the prompt only describes it.
 Shell commands run as `bash` inside bubblewrap with a clean environment:
 
 - `/workspace` - the model's own durable space; writable, fully available to
-  the model and not a user-facing area. It survives across conversations, so
-  inspect it at the start of a new conversation for notes and artifacts.
+  the model and not a user-facing area. It survives across conversations:
+  whatever the model leaves there is still there for the next one.
 - `/sandbox` - scratch space for this conversation; writable, discarded with it
 - `/repositories/<internal_name>` - every source of the conversation's
   workspace, mounted read-only, with credential-like entries at the root hidden
@@ -28,10 +28,10 @@ generation that started it kills it.
 
 ## Tools
 
-- `bash` - run a shell command in the sandbox.
-- `replace_file` - replace a repository file with a file from `/workspace`.
-- `apply_patch` - apply a unified diff from `/workspace` to a repository file.
-- `spawn_agent` - start a conversation with another agent; offered only to
+- `bash` - runs a shell command in the sandbox.
+- `replace_file` - replaces a repository file with a file from `/workspace`.
+- `apply_patch` - applies a unified diff from `/workspace` to a repository file.
+- `spawn_agent` - starts a conversation with another agent; offered only to
   agents that list sub-agents.
 
 ## Changes to repositories

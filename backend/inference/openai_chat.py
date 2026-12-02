@@ -71,7 +71,10 @@ def _build_system_prompt(context: ChatContext, today: Optional[datetime.date] = 
             f'## Workspace\n'
             f'- You work in the workspace "{context.workspace_name}".\n'
             '- At the start of a conversation, inspect /workspace for earlier '
-            'notes and artifacts.'
+            'notes and artifacts.\n'
+            '- Only what you write there outlives the conversation: write down '
+            'what a later session could not rediscover cheaply, and keep it '
+            'true; it will be trusted.'
         )
 
     if context.scopes:
