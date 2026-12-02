@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Iterable, Optional
 
 import aiosqlite
-import sqlite_vec  # type: ignore[import-untyped]
 
 from backend import paths
 from backend.log_config import get_logger
@@ -128,11 +127,6 @@ async def _configure(connection: aiosqlite.Connection) -> None:
     await connection.execute('PRAGMA busy_timeout = 5000')
     await connection.execute('PRAGMA synchronous = NORMAL')
     await connection.execute('PRAGMA journal_mode = WAL')
-    await connection.enable_load_extension(True)
-    try:
-        await connection.load_extension(sqlite_vec.loadable_path())
-    finally:
-        await connection.enable_load_extension(False)
 
 
 async def _open() -> aiosqlite.Connection:

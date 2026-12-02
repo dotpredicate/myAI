@@ -13,7 +13,6 @@ export interface RepositoryConfig {
   internal_name: string;
   repo_type: 'plain' | 'git';
   path: string;
-  index_enabled: boolean;
 }
 
 export interface AgentConfig {
@@ -80,7 +79,6 @@ export interface ResolveWorkspaceResponse {
   workspace: WorkspaceConfig;
   created: boolean;
   repository_created: boolean;
-  sync_started: boolean;
 }
 
 /* A tool call is typed on both ends: `arguments` is the tool's input model and
@@ -88,11 +86,6 @@ export interface ResolveWorkspaceResponse {
 
 export interface BashInput {
   command: string;
-}
-
-export interface SearchInput {
-  query: string;
-  top_k: number;
 }
 
 export interface SpawnAgentInput {
@@ -112,7 +105,6 @@ export interface ApplyPatchInput {
 
 export type ToolArguments =
   | BashInput
-  | SearchInput
   | SpawnAgentInput
   | ReplaceFileInput
   | ApplyPatchInput;
@@ -120,14 +112,6 @@ export type ToolArguments =
 /** Arguments as text; null means the tool refused them (see the outcome). */
 export function argumentsText(args: ToolArguments | null): string {
   return args === null ? '(no arguments)' : JSON.stringify(args, null, 2);
-}
-
-export interface SearchHit {
-  document_id: number;
-  file_path: string;
-  chunk_index: number;
-  cosine_distance: number;
-  text: string;
 }
 
 export type ToolOutcome =
@@ -139,7 +123,6 @@ export type ToolOutcome =
       stdout: string;
       stderr: string;
     }
-  | { type: 'success'; tool: 'search'; results: SearchHit[] }
   | {
       type: 'success';
       tool: 'spawn_agent';
@@ -403,17 +386,6 @@ export interface BrowseResult {
   entries: BrowseEntry[];
 }
 
-export interface SearchResult {
-  id: number;
-  title: string;
-  snippet: string;
-  cosine_distance: number;
-}
-
-export interface SearchResponse {
-  results: SearchResult[];
-}
-
 /* ------------------------------------------------------------- images */
 
 export interface ImageModel {
@@ -520,10 +492,6 @@ export interface ManagedServer {
 export interface StopProcessResponse {
   status: string;
   port: string;
-}
-
-export interface SyncResponse {
-  status: string;
 }
 
 export interface DeleteImageModelResponse {

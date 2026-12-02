@@ -30,7 +30,6 @@ from backend.domain import (
     Message,
     Prompt,
     ReplaceFileSuccess,
-    SearchSuccess,
     SpawnAgentSuccess,
     Thinking,
     ToolArguments,
@@ -76,10 +75,7 @@ def _build_system_prompt(context: ChatContext, today: Optional[datetime.date] = 
         )
 
     if context.scopes:
-        repositories: list[str] = []
-        for scope in context.scopes:
-            status = "indexed" if scope.index_enabled else "not indexed"
-            repositories.append(f"- /repositories/{scope.internal_name} ({status})")
+        repositories = [f"- /repositories/{scope.internal_name}" for scope in context.scopes]
         sections.append("Available repositories:\n" + "\n".join(repositories))
     else:
         sections.append("Available repositories:\n- none; this workspace has no sources")
@@ -107,14 +103,6 @@ def _render_outcome(outcome: ToolOutcome) -> str:
                 if text.strip():
                     lines += [f'{label}:', text.rstrip('\n')]
             return '\n'.join(lines)
-        case SearchSuccess(results=results):
-            if not results:
-                return 'No documents matched.'
-            return '\n\n'.join(
-                f'{rank}. {hit.file_path} (chunk {hit.chunk_index}, distance {hit.cosine_distance:.2f})'
-                f'\n{hit.text}'
-                for rank, hit in enumerate(results, start=1)
-            )
         case SpawnAgentSuccess(response=response, blocked=blocked):
             if blocked:
                 return 'The spawned agent is waiting for user approval and has no answer yet.'

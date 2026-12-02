@@ -1,21 +1,12 @@
-import { el, clear, loadingState, errorState, emptyState, spinnerLabel, labeledField, checkboxField, notify, confirmAction, navigate, encodeKey, slugifyKey, plural, validateKey, validateRequired, reportFieldErrors, messageOf, createFolderBrowser, type FieldControl, type MountOptions, type Route } from '../ui.js';
+import { el, clear, loadingState, errorState, emptyState, spinnerLabel, labeledField, notify, confirmAction, navigate, encodeKey, slugifyKey, plural, validateKey, validateRequired, reportFieldErrors, messageOf, createFolderBrowser, type FieldControl, type MountOptions, type Route } from '../ui.js';
 import { api } from '../core/api.js';
-import type { DeleteResponse, RepositoryConfig, RepositoryFiles, RepositoryList, SearchResponse, SyncResponse } from '../core/api.js';
-import { Row, RowEnd, Stack, Grid, Page, Heading, Card, Hint, InlineHint, LineHint, FieldGroup, Badge, Notice, Button, LinkButton, Input, Select, Option, List, CollectionRow, Form, IconButton } from '../components.js';
+import type { DeleteResponse, RepositoryConfig, RepositoryFiles, RepositoryList } from '../core/api.js';
+import { Row, Stack, Grid, Page, Heading, Card, InlineHint, LineHint, FieldGroup, Badge, Notice, Button, LinkButton, Input, Select, Option, List, CollectionRow, Form, IconButton } from '../components.js';
 
 export function mount(route: Route, _options: MountOptions = {}) {
   const root = Page({});
 
-  // Index actions
-  const updateButton = Button('Update index');
-  const clearButton = Button('Clear index');
-  const indexStatus = Hint();
-
-  root.appendChild(el('header', {},
-    Heading(1, 'Repositories'),
-    Row(updateButton, clearButton),
-  ));
-  root.appendChild(indexStatus);
+  root.appendChild(el('header', {}, Heading(1, 'Repositories')));
 
   // Add repository form
   const addToggle = Button('+ New repository', { variant: 'primary', small: true });
@@ -27,7 +18,6 @@ export function mount(route: Route, _options: MountOptions = {}) {
     Option('plain', 'Plain folder'),
     Option('git', 'Git repository'),
   );
-  const indexCheckbox = Input({ type: 'checkbox' });
   const browseButton = Button('Browse');
   const browser = createFolderBrowser(selectFolder);
   const browsePanel = browser.element;
@@ -38,15 +28,11 @@ export function mount(route: Route, _options: MountOptions = {}) {
   const pathField = labeledField('Path', pathInput);
   const keyField = labeledField('Key', keyInput, { hint: 'Letters, numbers, hyphens and underscores only.' });
   const typeField = labeledField('Type', typeSelect);
-  const indexField = checkboxField('Index for search', indexCheckbox, {
-    hint: 'Embed this repository in the semantic search index. Off by default.',
-  });
   const addForm = Form({ novalidate: true, hidden: true, class: 'inset' },
     el('header', {}, Heading(3, 'New repository')),
     Grid({ columns: 2 }, nameField.wrapper, keyField.wrapper),
     FieldGroup(pathField.wrapper, Row(browseButton)),
     typeField.wrapper,
-    indexField.wrapper,
     browsePanel,
     formError,
     Row(addSave, addCancel),
@@ -86,7 +72,6 @@ export function mount(route: Route, _options: MountOptions = {}) {
     pathInput.value = '';
     keyInput.value = '';
     typeSelect.value = '';
-    indexCheckbox.checked = false;
     nameField.setError('');
     pathField.setError('');
     keyField.setError('');
@@ -131,11 +116,10 @@ export function mount(route: Route, _options: MountOptions = {}) {
     validateRequired(pathField, path, 'Path is required.', errors);
     validateKey(keyField, internalName, errors);
     if (reportFieldErrors(errors)) return;
-    const payload: { display_name: string; internal_name: string; path: string; type?: string; index_enabled: boolean } = {
+    const payload: { display_name: string; internal_name: string; path: string; type?: string } = {
       display_name: displayName,
       internal_name: internalName,
       path,
-      index_enabled: indexCheckbox.checked,
     };
     if (typeSelect.value) payload.type = typeSelect.value;
     state.actionsBusy = true;
@@ -143,22 +127,7 @@ export function mount(route: Route, _options: MountOptions = {}) {
     addSave.replaceChildren(spinnerLabel('Adding…'));
     try {
       const saved = await api.post<RepositoryConfig>('/api/repositories', payload);
-      let indexError = '';
-      if (payload.index_enabled) {
-        try {
-          await api.post<SyncResponse>('/api/sync');
-        } catch (error) {
-          indexError = messageOf(error) || 'Indexing could not start.';
-        }
-      }
-      notify(
-        indexError
-          ? `Repository added, but indexing could not start: ${indexError}`
-          : payload.index_enabled
-            ? 'Repository added. Indexing started in the background.'
-            : 'Repository added.',
-        { level: indexError ? 'error' : 'success' },
-      );
+      notify('Repository added.', { level: 'success' });
       resetAddForm();
       closeAddForm();
       navigate(`#/repositories/${encodeKey(saved.internal_name)}`);
@@ -171,49 +140,6 @@ export function mount(route: Route, _options: MountOptions = {}) {
         addSave.disabled = false;
         addSave.textContent = 'Add repository';
       }
-    }
-  });
-
-  // Index actions
-  updateButton.addEventListener('click', async () => {
-    if (state.actionsBusy) return;
-    state.actionsBusy = true;
-    updateButton.disabled = true;
-    indexStatus.textContent = '';
-    try {
-      await api.post<SyncResponse>('/api/sync');
-      indexStatus.textContent = 'Indexing started in the background for checked repositories. The server does not report progress.';
-      notify('Index update started for checked repositories.', { level: 'success' });
-    } catch (error) {
-      indexStatus.textContent = `Could not start indexing: ${messageOf(error)}`;
-      notify(messageOf(error) || 'Could not start indexing.', { level: 'error' });
-    } finally {
-      state.actionsBusy = false;
-      updateButton.disabled = false;
-    }
-  });
-
-  clearButton.addEventListener('click', async () => {
-    if (state.actionsBusy) return;
-    const confirmed = await confirmAction({
-      title: 'Clear the search index?',
-      message: 'Search entries will be removed from the index. Files on disk are not touched.',
-      confirmLabel: 'Clear index',
-    });
-    if (!confirmed) return;
-    state.actionsBusy = true;
-    clearButton.disabled = true;
-    indexStatus.textContent = '';
-    try {
-      await api.del<DeleteResponse>('/api/search/index');
-      indexStatus.textContent = 'Search index cleared. Files on disk remain untouched.';
-      notify('Search index cleared.', { level: 'success' });
-    } catch (error) {
-      indexStatus.textContent = `Could not clear the index: ${messageOf(error)}`;
-      notify(messageOf(error) || 'Could not clear the index.', { level: 'error' });
-    } finally {
-      state.actionsBusy = false;
-      clearButton.disabled = false;
     }
   });
 
@@ -247,7 +173,7 @@ export function mount(route: Route, _options: MountOptions = {}) {
     if (state.repositories.length === 0) {
       repoList.appendChild(emptyState(
         'No repositories',
-        'Add a folder to make its files available for search.',
+        'Add a folder to make its files available to your conversations.',
       ));
       return;
     }
@@ -319,120 +245,6 @@ export function mount(route: Route, _options: MountOptions = {}) {
     ));
     container.appendChild(LineHint(el('code', {}, repo.path)));
 
-    const indexToggle = Input({ type: 'checkbox', checked: repo.index_enabled });
-    const indexStateHint = LineHint();
-    const indexToggleField = checkboxField('Index for search', indexToggle, {
-      hint: 'Only checked repositories are embedded in the semantic search index.',
-    });
-    function renderIndexStatus(): void {
-      indexStateHint.textContent = repo.index_enabled
-        ? 'This repository is indexed for semantic search.'
-        : 'This repository is not indexed, so semantic search finds nothing.';
-    }
-    renderIndexStatus();
-    indexToggle.addEventListener('change', async () => {
-      const next = indexToggle.checked;
-      indexToggle.disabled = true;
-      try {
-        const saved = await api.put<RepositoryConfig>(`/api/repositories/${encodeKey(repo.internal_name)}`, {
-          index_enabled: next,
-        });
-        if (destroyed || token !== state.detailToken) return;
-        repo.index_enabled = saved.index_enabled;
-        indexToggle.checked = saved.index_enabled;
-        renderIndexStatus();
-        renderSearchIdle();
-        notify(
-          saved.index_enabled
-            ? 'Indexing enabled. The repository will be indexed in the background.'
-            : 'Indexing disabled. Its search entries will be removed.',
-          { level: 'success' },
-        );
-      } catch (error) {
-        if (destroyed || token !== state.detailToken) return;
-        indexToggle.checked = !next;
-        notify(messageOf(error) || 'Could not update indexing.', { level: 'error' });
-      } finally {
-        if (!destroyed) indexToggle.disabled = false;
-      }
-    });
-    container.appendChild(Stack(
-      el('header', {}, Heading(3, 'Indexing')),
-      indexToggleField.wrapper,
-      indexStateHint,
-    ));
-
-    const searchInput = Input({ type: 'search', placeholder: 'Describe what you are looking for…' });
-    const searchField = labeledField('Semantic search', searchInput);
-    const searchButton = Button('Search', { variant: 'primary', submit: true });
-    const searchResults = el('div', {});
-    const searchForm = Form({}, RowEnd(searchField.wrapper, searchButton));
-    const searchSection = Stack(el('header', {}, Heading(3, 'Search')), searchForm, searchResults);
-    function renderSearchIdle(): void {
-      clear(searchResults);
-      searchResults.appendChild(repo.index_enabled
-        ? emptyState(
-          'Search this repository',
-          'Results show the file, fragment number, distance and a short excerpt.',
-        )
-        : emptyState(
-          'Indexing is off',
-          'Turn on “Index for search” above to make this repository searchable.',
-        ));
-    }
-    renderSearchIdle();
-
-    searchForm.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const query = searchInput.value.trim();
-      if (!query) {
-        searchField.setError('Enter search words.');
-        searchInput.focus();
-        return;
-      }
-      searchField.setError('');
-      clear(searchResults);
-      searchResults.appendChild(loadingState('Searching…'));
-      searchButton.disabled = true;
-      try {
-        const data = await api.post<SearchResponse>('/api/search', {
-          query,
-          top_k: 5,
-          repository_id: repo.id,
-        });
-        if (destroyed || token !== state.detailToken) return;
-        clear(searchResults);
-        const results = Array.isArray(data.results) ? data.results : [];
-        if (results.length === 0) {
-          searchResults.appendChild(repo.index_enabled
-            ? emptyState(
-              'No matches',
-              'Try different words, or update the index if this repository changed recently.',
-            )
-            : emptyState(
-              'Indexing is off',
-              'Turn on “Index for search” above to make this repository searchable.',
-            ));
-          return;
-        }
-        for (const result of results) {
-          searchResults.appendChild(el('div', { class: 'search-result' },
-            el('div', { class: 'row row--between' },
-              el('strong', {}, result.title),
-              InlineHint(`distance ${result.cosine_distance.toFixed(3)}`),
-            ),
-            LineHint(result.snippet),
-          ));
-        }
-      } catch (error) {
-        if (destroyed || token !== state.detailToken) return;
-        clear(searchResults);
-        searchResults.appendChild(errorState(messageOf(error) || 'Search failed.', () => searchForm.requestSubmit()));
-      } finally {
-        if (!destroyed) searchButton.disabled = false;
-      }
-    });
-
     const filesSection = Stack();
     const filesHeader = el('header', {}, Heading(3, 'Files'));
     const filesContainer = el('div', {});
@@ -443,7 +255,6 @@ export function mount(route: Route, _options: MountOptions = {}) {
     filesSection.appendChild(filesHeader);
     filesSection.appendChild(filterWrap);
     filesSection.appendChild(filesContainer);
-    container.appendChild(searchSection);
     container.appendChild(filesSection);
 
     let allFiles: string[] = [];

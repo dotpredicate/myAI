@@ -20,9 +20,6 @@ from backend.domain import (
     ReplaceFileInput,
     ReplaceFileSuccess,
     ScopeSpec,
-    SearchHit as SearchHitOutput,
-    SearchInput,
-    SearchSuccess,
     SpawnAgentInput,
     SpawnAgentSuccess,
     ToolArguments,
@@ -99,17 +96,6 @@ async def run_shell_command(input: BashInput, context: ToolContext) -> ToolOutco
         stdout=shell.stdout,
         stderr=shell.stderr,
     )
-
-
-async def run_semantic_search(input: SearchInput, context: ToolContext) -> ToolOutcome:
-    from backend.search import semantic_search
-
-    scope_names: list[str] = [scope.internal_name for scope in context.scopes]
-    try:
-        results = await semantic_search(input.query, input.top_k, scopes=scope_names)
-    except Exception as exc:
-        return ToolError(message=f'search failed: {exc}')
-    return SearchSuccess(results=[SearchHitOutput(**result._asdict()) for result in results])
 
 
 @dataclass(frozen=True)
@@ -327,18 +313,6 @@ TOOL_REGISTRY: list[RegisteredTool] = [
         'Execute a shell command in the sandbox and return stdout, stderr and the exit code.',
         BashInput,
         run_shell_command,
-    ),
-    _tool(
-        'search',
-        (
-            'Search indexed repositories for relevant documents. Use it for '
-            'semantic or conceptual questions. Results are limited to the '
-            "conversation's resolved repository scopes; an empty scope list "
-            'returns no results. Results are ordered by cosine distance, '
-            'lowest first.'
-        ),
-        SearchInput,
-        run_semantic_search,
     ),
     _tool(
         'spawn_agent',

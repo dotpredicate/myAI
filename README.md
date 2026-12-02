@@ -5,7 +5,6 @@ myAI
 ### Goals
 - Private and secure place to use AI
 - Personal cloud - a centralized place for data
-- A great search engine
 - Simple and powerful Agent creation
 - Scales with model capability
 
@@ -26,10 +25,9 @@ Project structure:
   - `scheduler.py` - in-memory scheduler for background jobs
   - `domain.py` - conversation model
   - `scopes.py` - repository scopes of a workspace, used by conversations
-  - `repositories.py` - repository registry and indexing input
+  - `repositories.py` - repository registry and file listing
   - `agents.py` - agent configuration and optional model preference
   - `workspaces.py` - workspace sources and path resolution
-  - `search/` - indexing and vector search
   - `database.py` - SQLite connection and utility functions
   - `paths.py` - `MYAI_HOME`, database, model space and sandbox paths
   - `system.py` - model spaces, sandboxed shell and sandbox path checks

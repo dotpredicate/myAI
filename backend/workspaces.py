@@ -11,9 +11,7 @@ from backend import database
 from backend import paths
 from backend import system
 from backend.domain import WorkspaceConfig, WorkspaceSource
-from backend.log_config import get_logger
 
-logger = get_logger(__name__)
 router = APIRouter()
 
 
@@ -183,11 +181,6 @@ async def resolve_workspace(raw_path: str) -> tuple[WorkspaceConfig, bool, bool]
     workspace = await get_workspace(workspace_row[0])
     assert workspace is not None
     system.space_dir_for(workspace.id)
-    try:
-        from backend.search import schedule_sync
-        schedule_sync()
-    except Exception:
-        logger.exception('failed to start index synchronization')
     return workspace, workspace_created, repository_created
 
 
@@ -280,7 +273,6 @@ async def resolve_workspace_endpoint(payload: dict = Body(...)):
         'workspace': workspace.model_dump(),
         'created': workspace_created,
         'repository_created': repository_created,
-        'sync_started': True,
     })
 
 

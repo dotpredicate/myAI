@@ -3,14 +3,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 from backend.database import init_database
 from backend.conversation import router as conversations_router
-from backend.scopes import resolve_workspace_scopes
-from backend.repositories import router as repositories_router, get_repo_by_id
+from backend.repositories import router as repositories_router
 from backend.agents import router as agents_router
 from backend.workspaces import router as workspaces_router
 from backend.inference.images import router as images_router
@@ -19,7 +17,6 @@ from backend.inference.sd_cpp.router import router as sd_cpp_router
 from backend.inference.providers import reload_providers, router as providers_router
 from backend.log_config import get_logger, setup_logging
 from backend.scheduler import scheduler
-from backend.search import schedule_sync, synchronize, semantic_search, clear_index
 from backend.inference import managed_processes
 from backend.inference.gpu_benchmark import benchmark_tflops, benchmark_bandwidth
 from backend.system_metrics import sample_system_stats
@@ -31,7 +28,6 @@ async def lifespan(app: FastAPI):
     setup_logging()
     await init_database()
     await reload_providers()
-    schedule_sync()
     yield
     await scheduler.shutdown()
     await managed_processes.stop_servers()
@@ -56,45 +52,6 @@ app.include_router(sd_cpp_router)
 app.include_router(llama_cpp_router)
 
 
-class SearchRequest(BaseModel):
-    query: str = ''
-    top_k: int = 3
-    workspace_id: int | None = None
-    repository_id: int | None = None
-
-
-@app.post('/api/search')
-async def search(payload: SearchRequest):
-    if not payload.query:
-        return JSONResponse(status_code=400, content={'error': 'query required'})
-
-    if payload.repository_id is not None:
-        repo = await get_repo_by_id(payload.repository_id)
-        if repo is None:
-            return JSONResponse(status_code=404, content={'error': 'repository not found'})
-        scope_names = [repo.internal_name]
-    else:
-        resolved_scopes = await resolve_workspace_scopes(payload.workspace_id)
-        scope_names = [scope.internal_name for scope in resolved_scopes]
-
-    results = []
-    for hit in await semantic_search(payload.query, payload.top_k, scopes=scope_names):
-        snippet = hit.text[:200] + ('...' if len(hit.text) > 200 else '')
-        results.append({
-            'id': hit.document_id,
-            'title': f"{hit.file_path} ({hit.chunk_index})",
-            'snippet': snippet,
-            'cosine_distance': hit.cosine_distance,
-        })
-    return JSONResponse(content={'results': results})
-
-
-@app.delete('/api/search/index')
-async def clear_search_index():
-    await clear_index()
-    return JSONResponse(content={"status": "cleared"})
-
-
 @app.get('/api/system-stats')
 async def system_stats():
     def snapshot() -> dict[str, object]:
@@ -111,12 +68,6 @@ async def stop_managed_process_endpoint(port: str):
     if not port.isdigit() or not await managed_processes.stop_server(port):
         return JSONResponse(status_code=404, content={"error": f"process on port {port} not found"})
     return JSONResponse(content={"status": "stopped", "port": port})
-
-
-@app.post("/api/sync")
-async def sync(background_tasks: BackgroundTasks):
-    background_tasks.add_task(synchronize)
-    return JSONResponse(status_code=202, content={"status": "accepted"})
 
 
 @app.get('/api/gpu-benchmark')

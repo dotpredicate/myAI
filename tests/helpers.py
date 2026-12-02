@@ -10,8 +10,6 @@ from backend import database
 from backend import paths
 from backend.domain import WorkspaceConfig
 from backend.inference.engine import (
-    EmbeddingInput,
-    EmbeddingProvider,
     ImageGenerationRequest,
     ImageProvider,
     InferenceProvider,
@@ -19,7 +17,6 @@ from backend.inference.engine import (
     InferenceParamType,
     Model,
     ChatContext,
-    TokenPiece,
     StreamingElement,
     FinishedElement,
 )
@@ -107,23 +104,6 @@ class MockImageProvider(ImageProvider):
         return self.result
 
 
-class DeterministicEmbeddingProvider(EmbeddingProvider):
-
-    def __init__(self) -> None:
-        self.embed_calls = 0
-        self.tokenize_calls = 0
-
-    async def embed(self, model: str, input: EmbeddingInput) -> list[list[float]]:
-        self.embed_calls += 1
-        result_count = 1 if isinstance(input, str) else len(input)
-        vector = [1.0] + [0.0] * 767
-        return [vector.copy() for _ in range(result_count)]
-
-    async def tokenize(self, text: str) -> list[TokenPiece]:
-        self.tokenize_calls += 1
-        return [TokenPiece(id=index, piece=char) for index, char in enumerate(text)]
-
-
 class BaseTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
@@ -156,14 +136,12 @@ class BaseTestCase(unittest.IsolatedAsyncioTestCase):
         internal_name: str,
         path: str,
         repo_type: str = "plain",
-        index_enabled: bool = True,
     ):
         payload = {
             "display_name": internal_name.replace("_", " ").title(),
             "internal_name": internal_name,
             "path": path,
             "type": repo_type,
-            "index_enabled": index_enabled,
         }
         return await self.client.post("/api/repositories", json=payload)
 
@@ -209,19 +187,11 @@ class BaseTestCase(unittest.IsolatedAsyncioTestCase):
         )
 
     async def asyncTearDown(self):
-        from backend import search
         from backend.scheduler import scheduler
 
         # A test that leaves a generation waiting must not leak it into the
         # next test's event loop.
         await scheduler.shutdown()
-        task = getattr(search, '_sync_task', None)
-        if task is not None and not task.done():
-            task.cancel()
-            try:
-                await task
-            except BaseException:
-                pass
         await self.client.aclose()
         self._myai_dir.cleanup()
         self._repo_dir.cleanup()

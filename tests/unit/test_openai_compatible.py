@@ -11,8 +11,6 @@ from backend.domain import (
     Message,
     Prompt,
     ScopeSpec,
-    SearchHit,
-    SearchSuccess,
     SpawnAgentSuccess,
     Thinking,
     ToolCall,
@@ -452,21 +450,6 @@ class TestMessageConversion(unittest.TestCase):
 
         self.assertEqual(content, "exit code: 1\nstdout:\nbefore\nstderr:\nboom")
 
-    def test_search_results_are_rendered_as_text(self):
-        context = _context([
-            (7, ToolCall(
-                name="search",
-                arguments=None,
-                outcome=SearchSuccess(results=[
-                    SearchHit(document_id=1, file_path="backend/tools.py", chunk_index=3, cosine_distance=0.21, text="def run_tool_call(...)"),
-                ]),
-            )),
-        ])
-
-        content = cast(dict[str, Any], _to_oai_messages(context)[2])["content"]
-
-        self.assertEqual(content, "1. backend/tools.py (chunk 3, distance 0.21)\ndef run_tool_call(...)")
-
     def test_error_and_rejection_are_text(self):
         error_context = _context([
             (7, ToolCall(
@@ -529,7 +512,7 @@ class TestSystemPrompt(unittest.TestCase):
         context = ChatContext(
             messages=[],
             scopes=[
-                ScopeSpec(internal_name="alpha", index_enabled=True, path="alpha"),
+                ScopeSpec(internal_name="alpha", path="alpha"),
                 ScopeSpec(internal_name="beta", path="beta"),
             ],
             tools=[],
@@ -541,8 +524,8 @@ class TestSystemPrompt(unittest.TestCase):
 
         self.assertIn(
             "Available repositories:\n"
-            "- /repositories/alpha (indexed)\n"
-            "- /repositories/beta (not indexed)",
+            "- /repositories/alpha\n"
+            "- /repositories/beta",
             prompt,
         )
 

@@ -15,7 +15,7 @@ async def resolve_workspace_scopes(workspace_id: Optional[int]) -> list[ScopeSpe
     async with mk_conn() as conn, conn.cursor() as cur:
         await cur.execute(
             """
-            SELECT r.internal_name, r.index_enabled, r.path
+            SELECT r.internal_name, r.path
             FROM workspace_sources ws
             JOIN repositories r ON r.id = ws.repository_id
             WHERE ws.workspace_id = %s
@@ -24,6 +24,6 @@ async def resolve_workspace_scopes(workspace_id: Optional[int]) -> list[ScopeSpe
             (workspace_id,),
         )
         return [
-            ScopeSpec(internal_name=row[0], index_enabled=bool(row[1]), path=row[2])
+            ScopeSpec(internal_name=row[0], path=row[1])
             for row in await cur.fetchall()
         ]

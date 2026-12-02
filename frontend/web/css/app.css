@@ -1312,11 +1312,3 @@ progress {
 .file-list li:last-child {
   border-bottom: 0;
 }
-
-.search-result {
-  padding: 0.55rem 0;
-}
-
-.search-result + .search-result {
-  border-top: 1px solid var(--border);
-}

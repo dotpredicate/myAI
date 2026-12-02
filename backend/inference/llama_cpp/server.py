@@ -5,7 +5,7 @@ import openai
 from typing import Any, AsyncIterator, Optional
 
 import backend.inference.managed_processes as mp
-from backend.inference.engine import ChatContext, EmbeddingInput, EmbeddingProvider, InferenceProvider, Model, StreamingElement, FinishedElement, InferenceParam, InferenceParamType, TokenPiece
+from backend.inference.engine import ChatContext, InferenceProvider, Model, StreamingElement, FinishedElement, InferenceParam, InferenceParamType
 from backend.inference.managed_processes import get_free_port
 from .gguf_cache import list_cached_models
 from .launch import SERVER_ARGS
@@ -13,33 +13,6 @@ from backend.inference.openai_chat import stream_events, _to_oai_messages, _to_o
 from backend.log_config import get_logger
 
 logger = get_logger(__name__)
-
-
-def _parse_tokenization_response(payload: object) -> list[TokenPiece]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("tokens"), list):
-        raise ValueError("Invalid llama.cpp tokenization response")
-
-    tokens: list[TokenPiece] = []
-    for raw_token in payload["tokens"]:
-        if not isinstance(raw_token, dict):
-            raise ValueError("Invalid llama.cpp tokenization response")
-
-        token_id = raw_token.get("id")
-        raw_piece = raw_token.get("piece")
-        if type(token_id) is not int:
-            raise ValueError("Invalid llama.cpp tokenization response")
-        piece: str | list[int]
-        if isinstance(raw_piece, str):
-            piece = raw_piece
-        elif isinstance(raw_piece, list) and all(
-            type(byte) is int and 0 <= byte <= 255 for byte in raw_piece
-        ):
-            piece = raw_piece
-        else:
-            raise ValueError("Invalid llama.cpp tokenization response")
-
-        tokens.append(TokenPiece(id=token_id, piece=piece))
-    return tokens
 
 
 @dataclass
@@ -151,42 +124,3 @@ class LlamaCppServerProvider(InferenceProvider):
                 description="Sampling temperature",
             ),
         ]
-
-class LlamaCppEmbeddingServer(EmbeddingProvider):
-    """Manages a local llama.cpp server process for embeddings."""
-
-    def __init__(self, model: str):
-        self.port = str(get_free_port())
-        self.model = model
-        self.endpoint = f'http://localhost:{self.port}'
-        self._client = openai.AsyncOpenAI(api_key='dummy', base_url=self.endpoint + '/v1')
-
-    async def _ensure_started(self):
-        async def _check() -> bool:
-            async with httpx.AsyncClient(timeout=1.0) as client:
-                resp = await client.post(
-                    f"http://localhost:{self.port}/tokenize",
-                    json={"content": "Hello, world!"}
-                )
-                return resp.status_code == 200
-        cmd = ["llama-server", "--port", self.port, "--embedding", "-hf", self.model]
-        await mp.ensure_server_started(self.port, "llama.cpp", self.model, cmd, readiness_check=_check)
-
-    async def embed(self, model: str, input: EmbeddingInput) -> list[list[float]]:
-        if model != self.model:
-        # FIXME
-            raise ValueError(f"This llama.cpp server only supports {self.model}, but attempted to embed with {model}")
-        await self._ensure_started()
-        async with mp.track_server_activity(self.port):
-            resp = await self._client.embeddings.create(model=model, input=input)
-            return [e.embedding for e in resp.data]
-
-    async def tokenize(self, text: str) -> list[TokenPiece]:
-        await self._ensure_started()
-        async with mp.track_server_activity(self.port):
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.post(
-                    f"{self.endpoint}/tokenize",
-                    json={"content": text, "with_pieces": True}
-                )
-            return _parse_tokenization_response(response.json())

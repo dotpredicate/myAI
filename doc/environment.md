@@ -29,15 +29,10 @@ generation that started it kills it.
 ## Tools
 
 - `bash` - run a shell command in the sandbox.
-- `search` - semantic search over the workspace's sources; without sources it
-  finds nothing.
 - `replace_file` - replace a repository file with a file from `/workspace`.
 - `apply_patch` - apply a unified diff from `/workspace` to a repository file.
 - `spawn_agent` - start a conversation with another agent; offered only to
   agents that list sub-agents.
-
-`search` is the only way to read indexed content without the shell. The
-[indexing rules](repositories.md#indexing) define what is indexed.
 
 ## Changes to repositories
 

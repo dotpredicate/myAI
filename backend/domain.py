@@ -9,7 +9,6 @@ def normalize_scope_name(name: str) -> str:
 
 class ScopeSpec(BaseModel):
     internal_name: str
-    index_enabled: bool = False
     path: str
 
 
@@ -19,7 +18,6 @@ class RepositoryConfig(BaseModel):
     internal_name: str
     repo_type: Literal['plain', 'git']
     path: str
-    index_enabled: bool = False
 
 
 class AgentConfig(BaseModel):
@@ -193,18 +191,6 @@ class BashInput(BaseModel):
     command: str = Field(description='Command to execute')
 
 
-class SearchInput(BaseModel):
-    """What the model passes to `search`."""
-
-    query: str = Field(
-        description=(
-            'Query or keywords to search for. Exact identifiers are matched '
-            'semantically, not literally.'
-        ),
-    )
-    top_k: int = Field(5, ge=1, le=20, description='Number of documents to return')
-
-
 class SpawnAgentInput(BaseModel):
     """What the model passes to `spawn_agent`."""
 
@@ -248,7 +234,6 @@ class ApplyPatchInput(BaseModel):
 
 ToolArguments = Union[
     BashInput,
-    SearchInput,
     SpawnAgentInput,
     ReplaceFileInput,
     ApplyPatchInput,
@@ -281,20 +266,6 @@ class BashSuccess(BaseModel):
     stderr: str
 
 
-class SearchHit(BaseModel):
-    document_id: int
-    file_path: str
-    chunk_index: int
-    cosine_distance: float
-    text: str
-
-
-class SearchSuccess(BaseModel):
-    type: Literal['success'] = 'success'
-    tool: Literal['search'] = 'search'
-    results: List[SearchHit]
-
-
 class SpawnAgentSuccess(BaseModel):
     type: Literal['success'] = 'success'
     tool: Literal['spawn_agent'] = 'spawn_agent'
@@ -322,7 +293,6 @@ class ApplyPatchSuccess(BaseModel):
 ToolSuccess = Annotated[
     Union[
         BashSuccess,
-        SearchSuccess,
         SpawnAgentSuccess,
         ReplaceFileSuccess,
         ApplyPatchSuccess,
